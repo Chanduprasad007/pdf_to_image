@@ -23,7 +23,7 @@ DRIVE_ROOT_FOLDER_URL = (
     "https://drive.google.com/drive/folders/"
     f"{DRIVE_ROOT_FOLDER_ID}"
 )
-APP_STATE_VERSION = 2
+APP_STATE_VERSION = 3
 
 st.set_page_config(
     page_title="PDF Page Exporter",
@@ -39,29 +39,36 @@ st.markdown(
             --app-bg: oklch(0.975 0 0);
             --surface: oklch(1 0 0);
             --surface-subtle: oklch(0.955 0.008 140);
+            --surface-raised: oklch(0.99 0.004 140);
             --ink: oklch(0.19 0.025 140);
             --muted: oklch(0.46 0.02 140);
             --line: oklch(0.88 0.012 140);
+            --line-strong: oklch(0.78 0.025 140);
             --primary: oklch(0.35 0.11 140);
             --primary-hover: oklch(0.30 0.105 140);
             --accent: oklch(0.58 0.13 235);
             --focus: var(--accent);
+            --radius-sm: 0.65rem;
+            --radius-md: 0.9rem;
+            --shadow-sm: 0 0.3rem 1.1rem oklch(0.19 0.025 140 / 0.055);
         }
 
         html { color-scheme: light; }
         .stApp { background: var(--app-bg); color: var(--ink); }
         .block-container {
             max-width: 1080px;
-            padding-top: 3.5rem;
+            padding-top: 3rem;
             padding-bottom: 5rem;
         }
         header[data-testid="stHeader"] { background: transparent; }
 
         .app-hero {
             display: flex;
-            align-items: center;
-            gap: 1rem;
-            margin-bottom: 2.5rem;
+            align-items: flex-start;
+            gap: 1.15rem;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid var(--line);
         }
         .app-mark {
             display: grid;
@@ -69,14 +76,15 @@ st.markdown(
             width: 3.25rem;
             height: 3.25rem;
             flex: 0 0 auto;
-            border-radius: 0.8rem;
+            border-radius: var(--radius-md);
             background: var(--primary);
             color: oklch(1 0 0);
             font-size: 0.72rem;
             font-weight: 750;
             letter-spacing: 0.04em;
-            box-shadow: 0 0.5rem 1.5rem oklch(0.35 0.11 140 / 0.18);
+            box-shadow: 0 0.5rem 1.5rem oklch(0.35 0.11 140 / 0.16);
         }
+        .app-hero-copy { flex: 1; min-width: 0; }
         .app-hero h1 {
             margin: 0 0 0.25rem;
             color: var(--ink);
@@ -93,29 +101,80 @@ st.markdown(
             line-height: 1.55;
             text-wrap: pretty;
         }
+        .hero-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin-top: 0.8rem;
+        }
+        .hero-meta span {
+            display: inline-flex;
+            align-items: center;
+            min-height: 1.8rem;
+            padding: 0.25rem 0.65rem;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: var(--surface);
+            color: var(--muted);
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
         .workflow-note {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.65rem 1.25rem;
-            margin: -1rem 0 2.25rem;
+            gap: 0.55rem;
+            margin: 0 0 2.35rem;
             color: var(--muted);
             font-size: 0.875rem;
         }
-        .workflow-note span { white-space: nowrap; }
-        .workflow-note strong { color: var(--ink); }
+        .workflow-note span {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            min-height: 2.15rem;
+            padding: 0.35rem 0.7rem 0.35rem 0.4rem;
+            border-radius: 999px;
+            background: var(--surface-subtle);
+            white-space: nowrap;
+        }
+        .workflow-note strong {
+            display: grid;
+            place-items: center;
+            width: 1.45rem;
+            height: 1.45rem;
+            border-radius: 999px;
+            background: var(--surface);
+            color: var(--primary);
+            box-shadow: 0 0 0 1px var(--line);
+            font-size: 0.75rem;
+        }
+        .conversion-note {
+            margin: 0.75rem 0 1rem;
+            padding: 0.85rem 1rem;
+            border-left: 3px solid var(--primary);
+            border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+            background: var(--surface-subtle);
+            color: var(--muted);
+            font-size: 0.9rem;
+            line-height: 1.55;
+        }
+        .conversion-note strong { color: var(--ink); }
 
         h2, h3 { color: var(--ink); letter-spacing: -0.015em; }
         div[data-testid="stFileUploaderDropzone"] {
             min-height: 12rem;
             border: 1.5px dashed var(--line) !important;
-            border-radius: 0.9rem;
+            border-radius: var(--radius-md);
             background: var(--surface) !important;
             color: var(--ink) !important;
-            transition: border-color 180ms ease-out, background 180ms ease-out;
+            box-shadow: var(--shadow-sm);
+            transition: border-color 180ms ease-out, background 180ms ease-out,
+                        box-shadow 180ms ease-out;
         }
         div[data-testid="stFileUploaderDropzone"]:hover {
-            border-color: var(--focus) !important;
+            border-color: var(--primary) !important;
             background: var(--surface-subtle) !important;
+            box-shadow: 0 0 0 3px oklch(0.68 0.13 140 / 0.12);
         }
         div[data-testid="stFileUploaderDropzone"] button {
             border-color: var(--primary) !important;
@@ -140,7 +199,7 @@ st.markdown(
             color: var(--muted) !important;
         }
         div[data-testid="stFileUploaderFile"] {
-            border-radius: 0.65rem;
+            border-radius: var(--radius-sm);
             background: var(--surface) !important;
             color: var(--ink) !important;
         }
@@ -153,7 +212,7 @@ st.markdown(
         div[data-testid="stDownloadButton"] > button {
             min-height: 2.8rem;
             border: 1px solid var(--primary);
-            border-radius: 0.65rem;
+            border-radius: var(--radius-sm);
             background: var(--primary);
             color: oklch(1 0 0);
             font-weight: 650;
@@ -177,17 +236,46 @@ st.markdown(
             background: oklch(0.89 0.008 140);
             color: oklch(0.47 0.015 140);
         }
+        div[data-testid="stButton"] > button:not([kind="primary"]),
+        div[data-testid="stPopover"] > button {
+            min-height: 2.8rem;
+            border-color: var(--line-strong);
+            border-radius: var(--radius-sm);
+            background: var(--surface);
+            color: var(--ink);
+            transition: border-color 180ms ease-out, background 180ms ease-out,
+                        transform 180ms ease-out;
+        }
+        div[data-testid="stButton"] > button:not([kind="primary"]):hover,
+        div[data-testid="stPopover"] > button:hover {
+            border-color: var(--primary);
+            background: var(--surface-subtle);
+            color: var(--primary);
+            transform: translateY(-1px);
+        }
+        div[data-baseweb="select"] > div,
+        div[data-testid="stTextInput"] input {
+            border-radius: var(--radius-sm);
+            border-color: var(--line-strong);
+            background: var(--surface);
+        }
+        div[data-baseweb="select"] > div:focus-within,
+        div[data-testid="stTextInput"] input:focus {
+            border-color: var(--focus);
+            box-shadow: 0 0 0 3px oklch(0.58 0.13 235 / 0.16);
+        }
 
         div[data-testid="stVerticalBlockBorderWrapper"] {
             border-color: var(--line) !important;
-            border-radius: 0.9rem !important;
+            border-radius: var(--radius-md) !important;
             background: var(--surface);
-            box-shadow: 0 0.35rem 1.5rem oklch(0.19 0.025 140 / 0.045);
+            box-shadow: var(--shadow-sm);
         }
-        div[data-testid="stAlert"] { border-radius: 0.65rem; }
+        div[data-testid="stAlert"] { border-radius: var(--radius-sm); }
         div[data-testid="stExpander"] {
             border-color: var(--line);
-            border-radius: 0.65rem;
+            border-radius: var(--radius-sm);
+            overflow: hidden;
         }
         div[data-testid="stImage"] img { border-radius: 0.55rem; }
         .removed-image-slot {
@@ -211,18 +299,32 @@ st.markdown(
         .result-counts {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.5rem 1.15rem;
+            gap: 0.5rem;
             margin-top: 0.65rem;
             color: var(--muted);
             font-size: 0.9rem;
         }
+        .result-counts span {
+            padding: 0.3rem 0.6rem;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: var(--surface-raised);
+        }
         .result-counts strong { color: var(--ink); font-weight: 700; }
+        .package-note {
+            margin: 0.6rem 0 0;
+            color: var(--muted);
+            font-size: 0.82rem;
+        }
+        .package-note strong { color: var(--primary); }
 
         @media (max-width: 640px) {
             .block-container { padding-top: 2rem; }
-            .app-hero { align-items: flex-start; }
+            .app-hero { gap: 0.8rem; }
             .app-hero h1 { font-size: 1.65rem; }
             .app-mark { width: 2.8rem; height: 2.8rem; }
+            .workflow-note { display: grid; }
+            .workflow-note span { white-space: normal; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
@@ -240,6 +342,12 @@ def safe_name(name: str) -> str:
     name = re.sub(r'[\\/:*?"<>|]+', '_', name)
     name = re.sub(r'\s+', ' ', name).strip()
     return name[:120] if name else 'page'
+
+
+def safe_pdf_name(original_name: str) -> str:
+    """Preserve the uploaded PDF name while keeping it filesystem-safe."""
+    stem = safe_name(Path(original_name).stem)[:112]
+    return f"{stem}.pdf"
 
 
 def cleanup_batch_temp_dir(path_value: str | None):
@@ -659,7 +767,11 @@ def convert_pdf_bytes(
     output_dir.mkdir(parents=True, exist_ok=True)
     thumbnail_dir = output_dir / "thumbnails"
     thumbnail_dir.mkdir(parents=True, exist_ok=True)
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    source_pdf_path = output_dir / safe_pdf_name(original_name)
+    pdf_bytes.seek(0)
+    with source_pdf_path.open("wb") as source_pdf:
+        shutil.copyfileobj(pdf_bytes, source_pdf, length=1024 * 1024)
+    doc = fitz.open(str(source_pdf_path))
     try:
         total_pages = len(doc)
         ocr_checked = False
@@ -726,7 +838,7 @@ def convert_pdf_bytes(
     finally:
         doc.close()
 
-    return total_pages, results
+    return total_pages, results, str(source_pdf_path)
 
 
 def format_file_size(size_bytes: int) -> str:
@@ -740,8 +852,8 @@ def output_zip_name(original_name: str) -> str:
 
 
 def build_output_zip(output: dict, results: list[dict]) -> str:
-    """Build or reuse a disk-backed ZIP containing the selected pages."""
-    signature = "|".join(
+    """Build or reuse a ZIP containing the source PDF and selected pages."""
+    signature = "pdf+|" + "|".join(
         f"{item['page']}:{item['filename']}" for item in results
     )
     zip_path = Path(output["working_dir"]) / "selected_images.zip"
@@ -749,10 +861,15 @@ def build_output_zip(output: dict, results: list[dict]) -> str:
         return str(zip_path)
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as archive:
+        package_folder = safe_name(Path(output["original_name"]).stem)
+        archive.write(
+            output["source_pdf_path"],
+            f"{package_folder}/{safe_pdf_name(output['original_name'])}",
+        )
         for item in results:
             archive.write(
                 item["image_path"],
-                f"{item['folder']}/{item['filename']}",
+                f"{package_folder}/{item['filename']}",
             )
     output["zip_signature"] = signature
     return str(zip_path)
@@ -1022,14 +1139,26 @@ def build_drive_service(token: dict, config):
     return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
-def collect_converted_pngs(outputs: list[dict]) -> list[tuple[str, str]]:
-    """Return selected PNG names and disk paths without copying file data."""
-    images = []
+def collect_report_files(outputs: list[dict]) -> list[tuple[str, str, str]]:
+    """Return each source PDF and its selected PNGs without copying data."""
+    files = []
     used_names = {}
 
     for output in outputs:
         if output["error"] is not None or not output["results"]:
             continue
+        source_name = safe_pdf_name(output["original_name"])
+        source_key = source_name.casefold()
+        used_names[source_key] = used_names.get(source_key, 0) + 1
+        source_occurrence = used_names[source_key]
+        if source_occurrence > 1:
+            source_path = Path(source_name)
+            source_name = (
+                f"{source_path.stem} ({source_occurrence}){source_path.suffix}"
+            )
+        files.append(
+            (source_name, output["source_pdf_path"], "application/pdf")
+        )
         for item in output["results"]:
             base_name = Path(item["filename"]).name
             name_key = base_name.casefold()
@@ -1042,9 +1171,9 @@ def collect_converted_pngs(outputs: list[dict]) -> list[tuple[str, str]]:
                 image_name = (
                     f"{image_path.stem} ({occurrence}){image_path.suffix}"
                 )
-            images.append((image_name, item["image_path"]))
+            files.append((image_name, item["image_path"], "image/png"))
 
-    return images
+    return files
 
 
 def list_folder_contents(service, folder_id: str) -> list[dict]:
@@ -1104,18 +1233,22 @@ def list_child_folders(service, root_folder_id: str) -> tuple[dict, list[dict]]:
     return root_folder, folders
 
 
-def is_replaceable_drive_image(item: dict) -> bool:
-    """Identify direct PNG/JPG files while excluding folders and other files."""
+def is_replaceable_drive_asset(item: dict) -> bool:
+    """Identify direct PDF/PNG/JPG files, excluding folders and other files."""
     mime_type = (item.get("mimeType") or "").casefold()
     if mime_type == "application/vnd.google-apps.folder":
         return False
-    return mime_type in {"image/png", "image/jpeg"} or Path(
+    return mime_type in {"application/pdf", "image/png", "image/jpeg"} or Path(
         item.get("name", "")
-    ).suffix.casefold() in {".png", ".jpg", ".jpeg"}
+    ).suffix.casefold() in {".pdf", ".png", ".jpg", ".jpeg"}
 
 
-def replace_drive_folder(service, folder_id: str, images: list[tuple[str, str]]):
-    """Replace direct PNG/JPG files, with best-effort rollback on error."""
+def replace_drive_folder(
+    service,
+    folder_id: str,
+    report_files: list[tuple[str, str, str]],
+):
+    """Replace direct PDF/image files, with best-effort rollback on error."""
     from googleapiclient.http import MediaFileUpload
 
     folder = service.files().get(
@@ -1129,7 +1262,7 @@ def replace_drive_folder(service, folder_id: str, images: list[tuple[str, str]])
     existing_items = [
         item
         for item in list_folder_contents(service, folder_id)
-        if is_replaceable_drive_image(item)
+        if is_replaceable_drive_asset(item)
     ]
     blocked_items = [
         item["name"]
@@ -1146,21 +1279,21 @@ def replace_drive_folder(service, folder_id: str, images: list[tuple[str, str]])
     trashed_ids = []
     try:
         # Upload first. If an upload fails, the old folder remains unchanged.
-        for image_name, image_path in images:
+        for file_name, file_path, mime_type in report_files:
             media = MediaFileUpload(
-                image_path,
-                mimetype="image/png",
+                file_path,
+                mimetype=mime_type,
                 resumable=False,
             )
             created = service.files().create(
-                body={"name": image_name, "parents": [folder_id]},
+                body={"name": file_name, "parents": [folder_id]},
                 media_body=media,
                 fields="id",
                 supportsAllDrives=True,
             ).execute()
             uploaded_ids.append(created["id"])
 
-        # All uploads succeeded; move only previous direct image files to Trash.
+        # All uploads succeeded; move previous direct report files to Trash.
         for item in existing_items:
             service.files().update(
                 fileId=item["id"],
@@ -1216,8 +1349,8 @@ def render_drive_connection(outputs: list[dict]):
             "Connect once, then choose a broker subfolder beside each report."
         )
 
-        images = collect_converted_pngs(outputs)
-        if not images:
+        report_files = collect_report_files(outputs)
+        if not report_files:
             st.info("Convert at least one eligible PDF page to enable Drive sync.")
             return None, []
 
@@ -1318,9 +1451,10 @@ def render_report_drive_sync(
     output: dict,
     output_index: int,
 ):
-    images = collect_converted_pngs([output])
-    if not images:
+    report_files = collect_report_files([output])
+    if not report_files:
         return
+    png_count = len(output["results"])
 
     if service is None or not broker_folders:
         st.button(
@@ -1356,16 +1490,17 @@ def render_report_drive_sync(
         selected_folder_name = selected_folder["name"]
 
         st.warning(
-            f"This will move all PNG/JPG files directly inside "
-            f"“{selected_folder_name}” to Drive Trash, then upload {len(images)} "
-            "new PNGs. Non-image files and nested folders will remain untouched."
+            f"This will move all PDF, PNG, and JPG files directly inside "
+            f"“{selected_folder_name}” to Drive Trash, then upload the original "
+            f"PDF and {png_count} selected PNG{'s' if png_count != 1 else ''}. "
+            "Other file types and nested folders will remain untouched."
         )
         confirmed = st.checkbox(
-            f"Replace the existing images in “{selected_folder_name}”.",
+            f"Replace the existing report files in “{selected_folder_name}”.",
             key=f"drive_sync_confirm_{output_index}",
         )
         sync_clicked = st.button(
-            f"Replace folder with {len(images)} PNGs",
+            f"Sync PDF + {png_count} PNG{'s' if png_count != 1 else ''}",
             type="primary",
             disabled=not confirmed,
             key=f"drive_sync_{output_index}",
@@ -1378,14 +1513,15 @@ def render_report_drive_sync(
                     folder_name, removed_count, uploaded_count = replace_drive_folder(
                         service,
                         folder_id,
-                        images,
+                        report_files,
                     )
                 except Exception as exc:
                     st.error(f"Drive sync failed: {exc}")
                 else:
                     st.success(
-                        f"Synced {uploaded_count} PNGs to “{folder_name}”. "
-                        f"Moved {removed_count} previous image files to Trash."
+                        f"Synced {uploaded_count} files: the PDF and {png_count} PNG"
+                        f"{'s' if png_count != 1 else ''} to “{folder_name}”. "
+                        f"Moved {removed_count} previous report files to Trash."
                     )
 
 
@@ -1393,9 +1529,14 @@ st.markdown(
     """
     <div class="app-hero">
         <div class="app-mark">PNG</div>
-        <div>
+        <div class="app-hero-copy">
             <h1>PDF page exporter</h1>
-            <p>Convert every PDF page to a crisp PNG, review what you want to keep, then download or sync only your final selection.</p>
+            <p>Turn PDF reports into neatly named PNGs, review every page, and send the finished package exactly where it needs to go.</p>
+            <div class="hero-meta" aria-label="Output details">
+                <span>Original PDF included</span>
+                <span>Editable filenames</span>
+                <span>ZIP or Google Drive</span>
+            </div>
         </div>
     </div>
     <div class="workflow-note" aria-label="Conversion steps">
@@ -1408,12 +1549,14 @@ st.markdown(
 )
 
 st.subheader("Upload PDFs")
-st.caption("Select multiple files in one go. Each PDF is processed independently.")
-st.info(
-    "**Every page is converted.** The app supports both one-pager layouts and "
-    "names portfolio pages `Smallcase by Manager`; all other pages use their "
-    "detected page title. After conversion, you can correct any filename or use "
-    "the bin button to remove images you do not want."
+st.caption("Add one or more reports. Each PDF is processed as its own package.")
+st.markdown(
+    '<div class="conversion-note"><strong>Every page is converted.</strong> '
+    'Portfolio pages are named <code>Smallcase by Manager</code>; other pages '
+    'use their detected title. You can correct any filename or remove unwanted '
+    'pages before export. The original PDF is always included with the PNGs '
+    'you keep.</div>',
+    unsafe_allow_html=True,
 )
 uploaded_files = st.file_uploader(
     "Choose PDF files",
@@ -1499,7 +1642,7 @@ if process and uploaded_files:
 
         try:
             uploaded.seek(0)
-            total_pages, results = convert_pdf_bytes(
+            total_pages, results, source_pdf_path = convert_pdf_bytes(
                 uploaded,
                 uploaded.name,
                 working_dir,
@@ -1512,6 +1655,7 @@ if process and uploaded_files:
                 "total_pages": total_pages,
                 "results": results,
                 "working_dir": str(working_dir),
+                "source_pdf_path": source_pdf_path,
                 "zip_signature": None,
                 "error": None,
             })
@@ -1522,6 +1666,7 @@ if process and uploaded_files:
                 "total_pages": 0,
                 "results": [],
                 "working_dir": str(working_dir),
+                "source_pdf_path": None,
                 "zip_signature": None,
                 "error": str(exc),
             })
@@ -1535,8 +1680,8 @@ if st.session_state.conversion_outputs:
     st.divider()
     st.subheader("Your downloads")
     st.caption(
-        "Download every PDF separately, or download one master ZIP containing "
-        "all the individual ZIP files."
+        "Each report ZIP contains its original PDF and the PNG pages you kept. "
+        "You can also download one master ZIP containing every report package."
     )
 
     selected_conversion_outputs = [
@@ -1655,6 +1800,12 @@ if st.session_state.conversion_outputs:
                     f'<span><strong>{converted_count}</strong> kept</span>'
                     f'<span><strong>{removed_count}</strong> removed</span>'
                     '</div>',
+                    unsafe_allow_html=True,
+                )
+                st.markdown(
+                    '<div class="package-note"><strong>Package:</strong> original '
+                    f'PDF + {converted_count} selected PNG'
+                    f'{"s" if converted_count != 1 else ""}</div>',
                     unsafe_allow_html=True,
                 )
             with drive_col:
