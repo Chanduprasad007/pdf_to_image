@@ -1,5 +1,6 @@
 from pathlib import Path
 from datetime import datetime
+from collections import Counter
 import gc
 import os
 import re
@@ -8,7 +9,7 @@ import time
 import tempfile
 import shutil
 
-import fitz  # PyMuPDF
+import pymupdf as fitz
 import streamlit as st
 
 # Keep each Tesseract subprocess small enough for Streamlit Community Cloud.
@@ -36,25 +37,33 @@ st.markdown(
     """
     <style>
         :root {
-            --app-bg: oklch(0.975 0 0);
-            --surface: oklch(1 0 0);
-            --surface-subtle: oklch(0.955 0.008 140);
-            --surface-raised: oklch(0.99 0.004 140);
-            --ink: oklch(0.19 0.025 140);
-            --muted: oklch(0.46 0.02 140);
-            --line: oklch(0.88 0.012 140);
-            --line-strong: oklch(0.78 0.025 140);
-            --primary: oklch(0.35 0.11 140);
-            --primary-hover: oklch(0.30 0.105 140);
-            --accent: oklch(0.58 0.13 235);
+            --app-bg: oklch(0.955 0.026 243);
+            --glass: oklch(1 0 0 / 0.58);
+            --glass-rim: oklch(1 0 0 / 0.92);
+            --surface: oklch(0.991 0.009 237);
+            --surface-subtle: oklch(0.951 0.028 241);
+            --ink: oklch(0.245 0.051 251);
+            --muted: oklch(0.415 0.052 249);
+            --line: oklch(0.85 0.041 242);
+            --line-strong: oklch(0.68 0.06 246);
+            --primary: oklch(0.45 0.14 251);
+            --primary-hover: oklch(0.39 0.13 252);
+            --accent: oklch(0.49 0.15 251);
             --focus: var(--accent);
             --radius-sm: 0.65rem;
-            --radius-md: 0.9rem;
-            --shadow-sm: 0 0.3rem 1.1rem oklch(0.19 0.025 140 / 0.055);
+            --radius-md: 1.15rem;
+            --shadow-sm: 0 0.45rem 1.5rem oklch(0.43 0.08 251 / 0.09),
+                         inset 0 1px 0 var(--glass-rim);
         }
 
         html { color-scheme: light; }
-        .stApp { background: var(--app-bg); color: var(--ink); }
+        .stApp {
+            background:
+                radial-gradient(ellipse 50rem 34rem at 8% -5%, oklch(0.85 0.09 231), transparent),
+                radial-gradient(ellipse 39rem 45rem at 100% 33rem, oklch(0.87 0.075 248), transparent),
+                linear-gradient(150deg, var(--app-bg), oklch(0.985 0.013 228));
+            color: var(--ink);
+        }
         .block-container {
             max-width: 1080px;
             padding-top: 3rem;
@@ -64,31 +73,36 @@ st.markdown(
 
         .app-hero {
             display: flex;
-            align-items: flex-start;
+            align-items: center;
             gap: 1.15rem;
-            margin-bottom: 1.5rem;
-            padding-bottom: 1.5rem;
-            border-bottom: 1px solid var(--line);
+            padding: 1.65rem 1.8rem;
+            border: 1px solid var(--glass-rim);
+            border-radius: calc(var(--radius-md) + 0.35rem);
+            background: linear-gradient(115deg, oklch(1 0 0 / 0.83), var(--glass));
+            box-shadow: 0 1rem 3rem oklch(0.43 0.08 251 / 0.14), inset 0 1px var(--glass-rim);
+            -webkit-backdrop-filter: blur(16px);
+            backdrop-filter: blur(16px);
         }
         .app-mark {
             display: grid;
             place-items: center;
-            width: 3.25rem;
-            height: 3.25rem;
+            width: 3.5rem;
+            height: 3.5rem;
             flex: 0 0 auto;
             border-radius: var(--radius-md);
-            background: var(--primary);
-            color: oklch(1 0 0);
+            border: 1px solid var(--glass-rim);
+            background: linear-gradient(145deg, var(--surface), oklch(0.86 0.07 237));
+            color: var(--primary);
             font-size: 0.72rem;
             font-weight: 750;
             letter-spacing: 0.04em;
-            box-shadow: 0 0.5rem 1.5rem oklch(0.35 0.11 140 / 0.16);
+            box-shadow: var(--shadow-sm);
         }
         .app-hero-copy { flex: 1; min-width: 0; }
         .app-hero h1 {
             margin: 0 0 0.25rem;
             color: var(--ink);
-            font-size: 2rem;
+            font-size: 2.35rem;
             line-height: 1.15;
             letter-spacing: -0.025em;
             text-wrap: balance;
@@ -101,29 +115,11 @@ st.markdown(
             line-height: 1.55;
             text-wrap: pretty;
         }
-        .hero-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.45rem;
-            margin-top: 0.8rem;
-        }
-        .hero-meta span {
-            display: inline-flex;
-            align-items: center;
-            min-height: 1.8rem;
-            padding: 0.25rem 0.65rem;
-            border: 1px solid var(--line);
-            border-radius: 999px;
-            background: var(--surface);
-            color: var(--muted);
-            font-size: 0.78rem;
-            font-weight: 600;
-        }
         .workflow-note {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.55rem;
-            margin: 0 0 2.35rem;
+            gap: 0.55rem 1.2rem;
+            margin: 1rem 0 1.4rem;
             color: var(--muted);
             font-size: 0.875rem;
         }
@@ -132,9 +128,6 @@ st.markdown(
             align-items: center;
             gap: 0.45rem;
             min-height: 2.15rem;
-            padding: 0.35rem 0.7rem 0.35rem 0.4rem;
-            border-radius: 999px;
-            background: var(--surface-subtle);
             white-space: nowrap;
         }
         .workflow-note strong {
@@ -143,17 +136,13 @@ st.markdown(
             width: 1.45rem;
             height: 1.45rem;
             border-radius: 999px;
-            background: var(--surface);
+            background: var(--glass);
             color: var(--primary);
             box-shadow: 0 0 0 1px var(--line);
             font-size: 0.75rem;
         }
         .conversion-note {
-            margin: 0.75rem 0 1rem;
-            padding: 0.85rem 1rem;
-            border-left: 3px solid var(--primary);
-            border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-            background: var(--surface-subtle);
+            margin: 0.25rem 0;
             color: var(--muted);
             font-size: 0.9rem;
             line-height: 1.55;
@@ -161,9 +150,9 @@ st.markdown(
         .conversion-note strong { color: var(--ink); }
 
         h2, h3 { color: var(--ink); letter-spacing: -0.015em; }
-        div[data-testid="stFileUploaderDropzone"] {
-            min-height: 12rem;
-            border: 1.5px dashed var(--line) !important;
+        [data-testid="stFileUploaderDropzone"] {
+            min-height: 8rem;
+            border: 1.5px dashed var(--line-strong) !important;
             border-radius: var(--radius-md);
             background: var(--surface) !important;
             color: var(--ink) !important;
@@ -171,31 +160,30 @@ st.markdown(
             transition: border-color 180ms ease-out, background 180ms ease-out,
                         box-shadow 180ms ease-out;
         }
-        div[data-testid="stFileUploaderDropzone"]:hover {
+        [data-testid="stFileUploaderDropzone"]:is(:hover, :focus-within) {
             border-color: var(--primary) !important;
             background: var(--surface-subtle) !important;
-            box-shadow: 0 0 0 3px oklch(0.68 0.13 140 / 0.12);
+            box-shadow: 0 0 0 3px oklch(0.55 0.14 244 / 0.15);
         }
-        div[data-testid="stFileUploaderDropzone"] button {
+        [data-testid="stFileUploaderDropzone"] button {
             border-color: var(--primary) !important;
             background: var(--primary) !important;
             color: oklch(1 0 0) !important;
             font-weight: 650;
         }
-        div[data-testid="stFileUploaderDropzone"] button:hover {
+        [data-testid="stFileUploaderDropzone"] button:hover {
             border-color: var(--primary-hover) !important;
             background: var(--primary-hover) !important;
         }
-        div[data-testid="stFileUploaderDropzone"] button p,
-        div[data-testid="stFileUploaderDropzone"] button span {
+        [data-testid="stFileUploaderDropzone"] button p,
+        [data-testid="stFileUploaderDropzone"] button span {
             color: oklch(1 0 0) !important;
         }
-        div[data-testid="stFileUploaderDropzone"] button svg {
+        [data-testid="stFileUploaderDropzone"] button svg {
             fill: oklch(1 0 0) !important;
             color: oklch(1 0 0) !important;
         }
-        div[data-testid="stFileUploaderDropzone"] small,
-        div[data-testid="stFileUploaderDropzone"] > div > span {
+        [data-testid="stFileUploaderDropzone"] small {
             color: var(--muted) !important;
         }
         div[data-testid="stFileUploaderFile"] {
@@ -208,8 +196,8 @@ st.markdown(
             color: var(--ink) !important;
         }
 
-        div[data-testid="stButton"] > button[kind="primary"],
-        div[data-testid="stDownloadButton"] > button {
+        :is([data-testid="stButton"], [data-testid="stFormSubmitButton"]) button[kind="primary"]:enabled,
+        [data-testid="stDownloadButton"] > button:enabled {
             min-height: 2.8rem;
             border: 1px solid var(--primary);
             border-radius: var(--radius-sm);
@@ -219,22 +207,21 @@ st.markdown(
             transition: background 180ms ease-out, border-color 180ms ease-out,
                         transform 180ms ease-out;
         }
-        div[data-testid="stButton"] > button[kind="primary"]:hover,
-        div[data-testid="stDownloadButton"] > button:hover {
+        :is([data-testid="stButton"], [data-testid="stFormSubmitButton"]) button[kind="primary"]:enabled:hover,
+        [data-testid="stDownloadButton"] > button:enabled:hover {
             border-color: var(--primary-hover);
             background: var(--primary-hover);
             color: oklch(1 0 0);
             transform: translateY(-1px);
         }
-        div[data-testid="stButton"] > button:focus-visible,
-        div[data-testid="stDownloadButton"] > button:focus-visible {
-            outline: 3px solid oklch(0.68 0.13 140 / 0.35);
-            outline-offset: 2px;
+        .stApp button:focus-visible {
+            outline: 2px solid var(--focus);
+            outline-offset: 3px;
         }
         div[data-testid="stButton"] > button:disabled {
             border-color: var(--line);
-            background: oklch(0.89 0.008 140);
-            color: oklch(0.47 0.015 140);
+            background: var(--surface-subtle);
+            color: var(--muted);
         }
         div[data-testid="stButton"] > button:not([kind="primary"]),
         div[data-testid="stPopover"] > button {
@@ -246,8 +233,8 @@ st.markdown(
             transition: border-color 180ms ease-out, background 180ms ease-out,
                         transform 180ms ease-out;
         }
-        div[data-testid="stButton"] > button:not([kind="primary"]):hover,
-        div[data-testid="stPopover"] > button:hover {
+        div[data-testid="stButton"] > button:not([kind="primary"]):enabled:hover,
+        div[data-testid="stPopover"] > button:enabled:hover {
             border-color: var(--primary);
             background: var(--surface-subtle);
             color: var(--primary);
@@ -265,66 +252,35 @@ st.markdown(
             box-shadow: 0 0 0 3px oklch(0.58 0.13 235 / 0.16);
         }
 
-        div[data-testid="stVerticalBlockBorderWrapper"] {
-            border-color: var(--line) !important;
+        :is(.st-key-upload_panel, .st-key-drive_panel, [class*="st-key-report_card_"]) {
+            border-color: var(--glass-rim) !important;
             border-radius: var(--radius-md) !important;
-            background: var(--surface);
+            background: var(--glass);
             box-shadow: var(--shadow-sm);
         }
+        .st-key-upload_panel {
+            padding: 1.35rem;
+            border: 1px solid var(--glass-rim);
+            -webkit-backdrop-filter: blur(12px);
+            backdrop-filter: blur(12px);
+        }
         div[data-testid="stAlert"] { border-radius: var(--radius-sm); }
-        div[data-testid="stExpander"] {
+        [data-testid="stExpander"] details {
             border-color: var(--line);
             border-radius: var(--radius-sm);
-            overflow: hidden;
+            background: var(--glass);
         }
         div[data-testid="stImage"] img { border-radius: 0.55rem; }
-        .removed-image-slot {
-            display: grid;
-            place-items: center;
-            width: 100%;
-            min-height: 11rem;
-            aspect-ratio: 0.707;
-            border: 1px dashed var(--line);
-            border-radius: 0.55rem;
-            background: var(--surface-subtle);
-            color: var(--muted);
-            text-align: center;
-        }
-        .removed-image-slot strong {
-            display: block;
-            margin-bottom: 0.25rem;
-            color: var(--ink);
-        }
-        .result-meta { color: var(--muted); font-size: 0.9rem; }
-        .result-counts {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin-top: 0.65rem;
-            color: var(--muted);
-            font-size: 0.9rem;
-        }
-        .result-counts span {
-            padding: 0.3rem 0.6rem;
-            border: 1px solid var(--line);
-            border-radius: 999px;
-            background: var(--surface-raised);
-        }
-        .result-counts strong { color: var(--ink); font-weight: 700; }
-        .package-note {
-            margin: 0.6rem 0 0;
-            color: var(--muted);
-            font-size: 0.82rem;
-        }
-        .package-note strong { color: var(--primary); }
+        div[data-testid="stText"] { overflow-wrap: anywhere; }
 
         @media (max-width: 640px) {
             .block-container { padding-top: 2rem; }
-            .app-hero { gap: 0.8rem; }
+            .app-hero { gap: 0.8rem; padding: 1rem; align-items: flex-start; }
             .app-hero h1 { font-size: 1.65rem; }
             .app-mark { width: 2.8rem; height: 2.8rem; }
             .workflow-note { display: grid; }
             .workflow-note span { white-space: normal; }
+            .st-key-upload_panel { padding: 0.85rem; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
@@ -360,33 +316,55 @@ def cleanup_batch_temp_dir(path_value: str | None):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def get_page_title(page: fitz.Page) -> str:
-    data = page.get_text("dict")
-    best_span = None
-
+def text_lines(page: fitz.Page, clip=None):
+    """Extract positioned text without copying embedded images."""
+    data = page.get_text("dict", clip=clip, flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
     for block in data.get("blocks", []):
-        if "lines" not in block:
-            continue
-        for line in block["lines"]:
-            for span in line["spans"]:
-                text = span["text"].strip()
-                if not text:
-                    continue
-                y0 = span["bbox"][1]
-                size = span["size"]
-                if best_span is None:
-                    best_span = (text, size, y0)
-                else:
-                    _, best_size, best_y = best_span
-                    if size > best_size + 0.5 or (abs(size - best_size) < 0.5 and y0 < best_y):
-                        best_span = (text, size, y0)
-    return best_span[0] if best_span else ""
+        for line in block.get("lines", []):
+            spans = [span for span in line["spans"] if span["text"].strip()]
+            if spans:
+                yield (line["bbox"], max(span["size"] for span in spans),
+                       "".join(span["text"] for span in spans).strip())
+
+
+def get_page_title(page: fitz.Page) -> str:
+    rect = page.rect
+    clip = fitz.Rect(0, 0, rect.width, rect.height * 0.44)
+    lines = [(box, size, value) for box, size, value in text_lines(page, clip)
+             if re.search(r"[A-Za-z]", value)]
+    if not lines:
+        return ""
+    largest = max(size for _, size, _ in lines)
+    _, _, title = min((line for line in lines if line[1] >= largest * 0.94),
+                        key=lambda line: (line[0][1], line[0][0]))
+    return title
 
 
 LEGAL_ENTITY_SUFFIX = (
     r"(?:Private\s+(?:Limited|Ltd\.?)|Pvt\.?\s+Ltd\.?|"
     r"Limited|Ltd\.?|LLP|L\.L\.P\.?)"
 )
+
+MANAGER_LABEL = r"(?:research\s+analyst|investment\s+advis[eo]r)"
+MANAGER_PROSE = r"(?:builds|provides|offers|manages|creates|is|speciali[sz]es)"
+METADATA_LABEL = r"(?:SEBI(?:\s+Registered|\s+Registration)?|Experience|Holdings|Volatility|Rebalance|CAGR|Senior\s+Director)"
+
+
+def trim_identity(value: str, manager: bool = False) -> str:
+    value = re.sub(r"\s+", " ", value).strip()
+    labels = METADATA_LABEL if manager else r"(?:SEBI\s+Registered|About\s+(?:smallcase|Manager)|\d+Y\s+CAGR)"
+    value = re.split(rf"\s*[|•]\s*|\s+(?={labels}\b)", value,
+                     maxsplit=1, flags=re.IGNORECASE)[0].strip(" ,;:|")
+    if not manager:
+        return value
+    value = re.split(rf"\s+{MANAGER_PROSE}\s+", value, maxsplit=1, flags=re.IGNORECASE)[0]
+    value = re.sub(r"\s+(?:Private\s+(?:Limited|Ltd\.?)|Pvt\.?\s+(?:Limited|Ltd\.?))$",
+                   "", value.strip(), flags=re.IGNORECASE)
+    if (not re.search(r"[A-Za-z]", value) or len(value.split()) > 9
+            or re.match(rf"^(?:{METADATA_LABEL}|{MANAGER_LABEL}|about|by|based|registered)\b", value, re.I)
+            or re.search(r"\bIN[AHM]\d{6,}\b", value, re.I)):
+        return ""
+    return value.strip(" ,;:|")
 
 OUTPUT_WIDTHS = {
     1.0: 900,
@@ -420,7 +398,7 @@ def extract_legal_entity_name(text: str) -> str:
         manager_name,
         flags=re.IGNORECASE,
     )
-    return manager_name.strip().rstrip(".,")
+    return trim_identity(manager_name.strip().rstrip(".,"), manager=True)
 
 
 def get_lower_right_legal_manager(page: fitz.Page) -> str:
@@ -431,95 +409,40 @@ def get_lower_right_legal_manager(page: fitz.Page) -> str:
 
     for block in page.get_text("blocks", sort=True):
         x0, y0, _x1, _y1, text = block[:5]
-        if x0 < width * 0.22 or y0 < height * 0.55 or y0 > height * 0.96:
+        if x0 < width * 0.38 or y0 < height * 0.78 or y0 > height * 0.94:
             continue
         candidate_blocks.append((y0, text))
 
-    for _y0, text in sorted(candidate_blocks):
-        # The company description normally starts with the legal entity name.
-        for line in text.splitlines():
-            manager = extract_legal_entity_name(line)
-            if manager:
-                return manager
-        manager = extract_legal_entity_name(text)
-        if manager:
-            return manager
-
-    return ""
+    return extract_manager_from_ocr_text("\n".join(
+        text for _, text in sorted(candidate_blocks)
+    ))
 
 
 def get_upper_left_title(page: fitz.Page) -> str:
     """Read the prominent multi-line smallcase title in the new left panel."""
     width = page.rect.width
     height = page.rect.height
-    candidate_lines = []
+    clip = fitz.Rect(0, height * 0.12, width * 0.36, height * 0.39)
+    return join_heading_lines([
+        (box[1], box[3], size, value)
+        for box, size, value in text_lines(page, clip)
+        if size >= 12 and re.search(r"[A-Za-z]", value)
+    ])
 
-    for block in page.get_text("dict").get("blocks", []):
-        lines = block.get("lines", [])
-        if not lines:
-            continue
-        for line in lines:
-            spans = line.get("spans", [])
-            line_text = " ".join(
-                span.get("text", "").strip()
-                for span in spans
-                if span.get("text", "").strip()
-            )
-            if not line_text:
-                continue
-            line_bbox = line.get("bbox")
-            if line_bbox is None and spans:
-                span_boxes = [
-                    span.get("bbox") for span in spans if span.get("bbox")
-                ]
-                if span_boxes:
-                    line_bbox = (
-                        min(box[0] for box in span_boxes),
-                        min(box[1] for box in span_boxes),
-                        max(box[2] for box in span_boxes),
-                        max(box[3] for box in span_boxes),
-                    )
-            if line_bbox is None:
-                continue
 
-            x0, y0, x1, y1 = line_bbox
-            if x0 > width * 0.38 or x1 > width * 0.52:
-                continue
-            if y0 < height * 0.12 or y0 > height * 0.42:
-                continue
-            line_size = max(
-                (span.get("size", 0.0) for span in spans),
-                default=0.0,
-            )
-            if line_size >= 12.0:
-                candidate_lines.append((y0, y1, line_size, line_text))
-
-    if not candidate_lines:
+def join_heading_lines(lines: list[tuple[float, float, float, str]]) -> str:
+    """Join adjacent heading lines of similar size, stopping at body copy."""
+    if not lines:
         return ""
-
-    clusters = []
-    for candidate in sorted(candidate_lines):
-        y0, _y1, size, _text = candidate
-        if not clusters:
-            clusters.append([candidate])
-            continue
-        previous = clusters[-1][-1]
-        max_gap = max(14.0, max(previous[2], size) * 1.25)
-        if y0 - previous[1] <= max_gap:
-            clusters[-1].append(candidate)
-        else:
-            clusters.append([candidate])
-
-    best_cluster = max(
-        clusters,
-        key=lambda cluster: (
-            len(cluster),
-            sum(item[2] for item in cluster) / len(cluster),
-            sum(len(item[3]) for item in cluster),
-            -cluster[0][0],
-        ),
-    )
-    return " ".join(item[3] for item in best_cluster).strip()
+    lines = sorted(lines)
+    largest = max(line[2] for line in lines)
+    start = next(index for index, line in enumerate(lines) if line[2] >= largest * 0.9)
+    heading = [lines[start]]
+    for line in lines[start + 1:]:
+        if line[0] - heading[-1][1] > largest * 0.7 or line[2] < largest * 0.80:
+            break
+        heading.append(line)
+    return trim_identity(" ".join(line[3] for line in heading))
 
 
 def pixmap_to_pil_image(pix):
@@ -587,14 +510,14 @@ def ensure_ocr_available():
         ) from exc
 
 
-def get_ocr_title(page: fitz.Page) -> str:
-    """OCR the upper-left title and select its largest contiguous line group."""
+def get_ocr_title(page: fitz.Page, region=(0.02, 0.12, 0.36, 0.35)) -> str:
+    """OCR the heading region and join contiguous lines of similar size."""
     import pytesseract
     from pytesseract import Output
 
     image = get_ocr_region(
         page,
-        (0.02, 0.12, 0.36, 0.35),
+        region,
         target_width=900,
     )
     try:
@@ -634,35 +557,10 @@ def get_ocr_title(page: fitz.Page) -> str:
             "top": min(word["top"] for word in words),
             "height": max(word["height"] for word in words),
         })
-    if not lines:
-        return ""
-
-    largest_height = max(line["height"] for line in lines)
-    prominent = [
-        line for line in lines if line["height"] >= largest_height * 0.68
-    ]
-    clusters = []
-    for line in sorted(prominent, key=lambda item: item["top"]):
-        if not clusters:
-            clusters.append([line])
-            continue
-        previous = clusters[-1][-1]
-        previous_bottom = previous["top"] + previous["height"]
-        if line["top"] - previous_bottom <= largest_height * 1.35:
-            clusters[-1].append(line)
-        else:
-            clusters.append([line])
-
-    best_cluster = max(
-        clusters,
-        key=lambda cluster: (
-            len(cluster),
-            sum(line["height"] for line in cluster) / len(cluster),
-            sum(len(line["text"]) for line in cluster),
-            -cluster[0]["top"],
-        ),
-    )
-    return " ".join(line["text"] for line in best_cluster).strip()
+    return join_heading_lines([
+        (line["top"], line["top"] + line["height"], line["height"], line["text"])
+        for line in lines
+    ])
 
 
 def extract_manager_from_ocr_text(text: str) -> str:
@@ -672,11 +570,11 @@ def extract_manager_from_ocr_text(text: str) -> str:
         value = re.sub(r"^[^A-Za-z0-9]+", "", value)
         match = re.match(
             r"^([A-Z][A-Za-z0-9&'().,\-]*(?:\s+[A-Za-z0-9&'().,\-]+){0,7}?)"
-            r"\s+(?:builds?|provides?|offers?|manages?|creates?|is|speciali[sz]es?)\b",
+            rf"\s+{MANAGER_PROSE}\b",
             value,
             re.IGNORECASE,
         )
-        return match.group(1).strip().rstrip(".,") if match else ""
+        return trim_identity(match.group(1), manager=True) if match else ""
 
     for raw_line in text.splitlines():
         line = re.sub(r"\s+", " ", raw_line).strip()
@@ -687,8 +585,15 @@ def extract_manager_from_ocr_text(text: str) -> str:
         if manager:
             return manager
 
-    # OCR may put the company and the opening verb on adjacent lines.
-    return company_before_description(text)
+    # Try adjacent lines when a legal suffix or opening verb wraps.
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for first, second in zip(lines, lines[1:]):
+        if re.match(rf"^(?:{LEGAL_ENTITY_SUFFIX}|{MANAGER_PROSE})\b", second, re.I):
+            combined = f"{first} {second}"
+            manager = extract_legal_entity_name(combined) or company_before_description(combined)
+            if manager:
+                return manager
+    return ""
 
 
 def get_ocr_manager(page: fitz.Page) -> str:
@@ -715,6 +620,8 @@ def get_ocr_page_identity(page: fitz.Page) -> tuple[str, str]:
     """Return OCR title and manager, degrading safely if OCR is unavailable."""
     try:
         title = get_ocr_title(page)
+        if not title:
+            title = get_ocr_title(page, (0.20, 0.01, 0.96, 0.13))
     except Exception:
         title = ""
     try:
@@ -726,15 +633,10 @@ def get_ocr_page_identity(page: fitz.Page) -> tuple[str, str]:
 
 def get_manager_name(page: fitz.Page) -> str:
     """Return the value next to or below a supported manager label."""
-    lines = [
-        re.sub(r'\s+', ' ', line).strip()
-        for line in page.get_text("text", sort=True).splitlines()
-        if line.strip()
-    ]
-
-    for index, line in enumerate(lines):
+    lines = sorted(text_lines(page), key=lambda line: (line[0][1], line[0][0]))
+    for box, size, line in lines:
         match = re.match(
-            r'^(?:research\s+analyst|investment\s+advisor)\b\s*[:\-]?\s*(.*)$',
+            rf'^{MANAGER_LABEL}\b\s*[:\-]?\s*(.*)$',
             line,
             re.IGNORECASE,
         )
@@ -742,15 +644,40 @@ def get_manager_name(page: fitz.Page) -> str:
             continue
 
         # Some PDFs place the value on the same line as the label.
-        inline_value = match.group(1).strip()
+        inline_value = trim_identity(match.group(1), manager=True)
         if inline_value:
             return inline_value
 
-        # In the usual report layout, the value is the next extracted line.
-        if index + 1 < len(lines):
-            return lines[index + 1]
+        nearby = [
+            (other_box, value) for other_box, _, value in lines
+            if 0 < other_box[1] - box[1] <= size * 2.7
+            and abs(other_box[0] - box[0]) <= size * 1.7
+        ]
+        if nearby:
+            return trim_identity(nearby[0][1], manager=True)
 
     return ""
+
+
+def unique_png_name(stem: str, used_names: set[str]) -> str:
+    candidate = f"{stem}.png"
+    number = 2
+    while candidate.casefold() in used_names:
+        candidate = f"{stem} ({number}).png"
+        number += 1
+    return candidate
+
+
+def naming_flags(item: dict, stem_counts: Counter) -> list[str]:
+    if item.get("name_reviewed"):
+        return []
+    title = item.get("detected_title", item.get("title", ""))
+    reasons = list(item.get("naming_reasons", ()))
+    if re.fullmatch(r"page\s+\d+", title, re.I):
+        reasons.append("Generic page name")
+    if stem_counts[item.get("base_name", item["filename"]).casefold()] > 1:
+        reasons.append("Duplicate suggestion")
+    return reasons
 
 
 def convert_pdf_bytes(
@@ -762,7 +689,7 @@ def convert_pdf_bytes(
 ):
     """Render every page to temporary disk to keep Streamlit memory bounded."""
     results = []
-    used_filenames = {}
+    used_filenames = set()
     pdf_stem = safe_name(Path(original_name).stem)
     output_dir.mkdir(parents=True, exist_ok=True)
     thumbnail_dir = output_dir / "thumbnails"
@@ -774,36 +701,40 @@ def convert_pdf_bytes(
     doc = fitz.open(str(source_pdf_path))
     try:
         total_pages = len(doc)
-        ocr_checked = False
+        ocr_available = None
         for i, page in enumerate(doc, start=1):
             page_text = page.get_text("text", sort=True).strip()
+            reasons = []
+            portfolio = bool(re.search(rf"{MANAGER_LABEL}|SEBI\s+Registered|Holdings?\s+Distribution", page_text, re.I))
             if len(page_text) < 20:
-                if not ocr_checked:
-                    ensure_ocr_available()
-                    ocr_checked = True
-                title_raw, manager_raw = get_ocr_page_identity(page)
+                if ocr_available is None:
+                    try:
+                        ensure_ocr_available()
+                        ocr_available = True
+                    except RuntimeError:
+                        ocr_available = False
+                title_raw, manager_raw = get_ocr_page_identity(page) if ocr_available else ("", "")
+                reasons.append("OCR name — check against the page" if ocr_available else "OCR unavailable")
             else:
-                legal_manager = get_lower_right_legal_manager(page)
-                manager_raw = legal_manager or get_manager_name(page)
-                title_raw = (
-                    get_upper_left_title(page)
-                    if legal_manager
-                    else get_page_title(page)
-                )
-            title_raw = title_raw or get_page_title(page) or f"Page {i:03d}"
+                sidebar_layout = portfolio and bool(re.search(r"Subscription\s+Plan", page_text, re.I))
+                title_raw = get_upper_left_title(page) if sidebar_layout else get_page_title(page)
+                manager_raw = get_lower_right_legal_manager(page) if sidebar_layout else get_manager_name(page)
+                if sidebar_layout and not title_raw:
+                    reasons.append("Smallcase heading not found")
+            title_raw = trim_identity(title_raw or get_page_title(page)) or f"Page {i:03d}"
+            if not re.search(r"[A-Za-z]", title_raw):
+                title_raw = f"Page {i:03d}"
+            manager_raw = trim_identity(manager_raw, manager=True)
+            if portfolio and not manager_raw:
+                reasons.append("Manager missing")
+            if len(title_raw.split()) > 9 or len(title_raw) > 72 or re.search(r"\d+(?:\.\d+)?%|[.!?]\s", title_raw):
+                reasons.append("Title may include extra text")
             display_name = (
                 f"{title_raw} by {manager_raw}" if manager_raw else title_raw
             )
             title = safe_name(display_name)
-            base_filename = f"{title}.png"
-            filename_key = base_filename.casefold()
-            used_filenames[filename_key] = used_filenames.get(filename_key, 0) + 1
-            occurrence = used_filenames[filename_key]
-            filename = (
-                base_filename
-                if occurrence == 1
-                else f"{title} ({occurrence}).png"
-            )
+            filename = unique_png_name(title, used_filenames)
+            used_filenames.add(filename.casefold())
 
             target_width = OUTPUT_WIDTHS.get(zoom, 900)
             render_scale = target_width / max(page.rect.width, 1)
@@ -825,6 +756,10 @@ def convert_pdf_bytes(
             results.append({
                 "page": i,
                 "title": title,
+                "detected_title": title_raw,
+                "detected_manager": manager_raw,
+                "base_name": f"{title}.png",
+                "naming_reasons": reasons,
                 "folder": pdf_stem,
                 "filename": filename,
                 "image_path": str(image_path),
@@ -880,31 +815,19 @@ def page_selection_key(output: dict, output_index: int, page: int) -> str:
     return f"keep_page_{batch_id}_{output_index}_{page}"
 
 
-def page_rename_key(output: dict, output_index: int, page: int) -> str:
-    batch_id = output.get("batch_id", "current")
-    return f"rename_page_{batch_id}_{output_index}_{page}"
-
-
-def apply_page_rename(
-    output: dict,
-    item: dict,
-    rename_key: str,
-):
-    """Apply a safe, unique PNG filename entered in the review screen."""
-    requested = str(st.session_state.get(rename_key, "")).strip()
-    requested = re.sub(r"\.png$", "", requested, flags=re.IGNORECASE)
-    requested = safe_name(requested)
-    candidate = f"{requested}.png"
+def save_page_name(output: dict, item: dict, title: str, manager: str):
+    """Apply the reviewed title and manager to all exports."""
+    requested = safe_name(f"{title} by {manager}" if manager else title)
     existing_names = {
         other["filename"].casefold()
         for other in output["results"]
         if other["page"] != item["page"]
     }
-    if candidate.casefold() in existing_names:
-        candidate = f"{requested} (page {item['page']}).png"
-        st.session_state[rename_key] = Path(candidate).stem
-    item["filename"] = candidate
-    item["title"] = Path(candidate).stem
+    item.update(
+        filename=unique_png_name(requested, existing_names),
+        title=requested, detected_title=title, detected_manager=manager,
+        base_name=f"{requested}.png", name_reviewed=True,
+    )
     output["zip_signature"] = None
 
 
@@ -928,142 +851,84 @@ def selected_output(output: dict, output_index: int) -> dict:
 
 
 def render_page_review(output: dict, output_index: int):
-    """Render bin actions for kept pages and restore actions for removed pages."""
-    kept_items = []
-    removed_items = []
-    for item in output["results"]:
-        selection_key = page_selection_key(output, output_index, item["page"])
-        if selection_key not in st.session_state:
-            st.session_state[selection_key] = True
-        if st.session_state[selection_key]:
-            kept_items.append(item)
-        else:
-            removed_items.append(item)
-
-    with st.expander(
-        f"Review images — {len(kept_items)} of {len(output['results'])} kept",
-        expanded=False,
-    ):
-        st.caption(
-            "Use the bin button to remove an image. Downloads and Drive sync "
-            "automatically include only the images that remain."
-        )
-        keep_col, remove_col = st.columns(2)
-        if keep_col.button(
-            "Restore all",
-            icon=":material/restore:",
-            key=f"keep_all_{output.get('batch_id', 'current')}_{output_index}",
-            disabled=not removed_items,
-            use_container_width=True,
-        ):
+    """Review filenames in a compact list and open one readable preview."""
+    batch_key = f"{output['batch_id']}_{output_index}"
+    kept = selected_output(output, output_index)["results"]
+    counts = report_name_counts(kept)
+    flagged = [item for item in kept if naming_flags(item, counts)]
+    show = st.radio(
+        "Show pages", ["Needs review", "Kept", "Removed", "All"],
+        index=0 if flagged else 1, horizontal=True, key=f"review_filter_{batch_key}",
+    )
+    kept_numbers = {item["page"] for item in kept}
+    choices = {
+        "Needs review": flagged,
+        "Kept": kept,
+        "Removed": [item for item in output["results"] if item["page"] not in kept_numbers],
+        "All": output["results"],
+    }[show]
+    with st.popover("Bulk page actions"):
+        if st.button("Restore all pages", key=f"restore_all_{batch_key}"):
             for item in output["results"]:
-                st.session_state[
-                    page_selection_key(output, output_index, item["page"])
-                ] = True
+                st.session_state[page_selection_key(output, output_index, item["page"])] = True
             st.rerun()
-        if remove_col.button(
-            "Delete all",
-            icon=":material/delete_sweep:",
-            key=f"remove_all_{output.get('batch_id', 'current')}_{output_index}",
-            disabled=not kept_items,
-            use_container_width=True,
-        ):
+        if st.button("Remove all PNGs", key=f"remove_all_{batch_key}"):
             for item in output["results"]:
-                st.session_state[
-                    page_selection_key(output, output_index, item["page"])
-                ] = False
+                st.session_state[page_selection_key(output, output_index, item["page"])] = False
+            st.rerun()
+    if not choices:
+        st.caption("No pages in this view.")
+        return
+
+    st.dataframe(
+        [{"Page": item["page"], "Filename": item["filename"],
+          "Check": ", ".join(naming_flags(item, counts)) if item["page"] in kept_numbers else "Removed"}
+         for item in choices],
+        hide_index=True, use_container_width=True, height=min(245, 36 * (len(choices) + 1)),
+    )
+    by_page = {item["page"]: item for item in choices}
+    page_number = st.selectbox(
+        "Page to preview", list(by_page),
+        format_func=lambda number: f"Page {number} · {by_page[number]['filename']}",
+        key=f"review_page_{batch_key}_{show}",
+    )
+    item = by_page[page_number]
+    page_key = f"{batch_key}_{page_number}"
+    keep_key = page_selection_key(output, output_index, page_number)
+    preview_col, fields_col = st.columns([1.35, 1], gap="large")
+    with preview_col:
+        zoom_preview = st.checkbox("Show full-resolution page", value=True, key=f"zoom_{page_key}")
+        st.image(item["image_path"] if zoom_preview else item["thumbnail_path"],
+                 caption=f"Page {page_number}", use_container_width=True)
+    with fields_col:
+        if page_number not in kept_numbers:
+            if st.button("Restore PNG", key=f"restore_{page_key}"):
+                st.session_state[keep_key] = True
+                st.rerun()
+            return
+        reasons = naming_flags(item, counts)
+        if reasons:
+            st.caption(" · ".join(reasons))
+        st.text(item["filename"])
+        with st.form(f"name_editor_{page_key}"):
+            title = st.text_input("Smallcase or page title", value=item.get("detected_title", item["title"]))
+            manager = st.text_input("Manager name", value=item.get("detected_manager", ""))
+            save = st.form_submit_button("Save and mark reviewed", type="primary")
+        if save:
+            title = re.sub(r"\.png$", "", title.strip(), flags=re.I).strip()
+            manager = manager.strip()
+            if not title:
+                st.error("Enter a page title.")
+            else:
+                save_page_name(output, item, title, manager)
+                st.rerun()
+        if st.button("Remove PNG", icon=":material/delete:", key=f"remove_{page_key}"):
+            st.session_state[keep_key] = False
             st.rerun()
 
-        if not kept_items:
-            st.info(
-                "No images are currently selected. Restore an image to "
-                "enable download and Drive sync."
-            )
 
-        page_size = 6
-        page_group_count = max(
-            1,
-            (len(output["results"]) + page_size - 1) // page_size,
-        )
-        if page_group_count > 1:
-            page_group = st.selectbox(
-                "Images to review",
-                options=list(range(page_group_count)),
-                format_func=lambda group: (
-                    f"Pages {group * page_size + 1}–"
-                    f"{min((group + 1) * page_size, len(output['results']))}"
-                ),
-                key=(
-                    f"review_group_{output.get('batch_id', 'current')}_"
-                    f"{output_index}"
-                ),
-            )
-        else:
-            page_group = 0
-
-        visible_items = output["results"][
-            page_group * page_size:(page_group + 1) * page_size
-        ]
-
-        # Render every visible page in its original grid position. Keeping stable
-        # element positions prevents Streamlit from reusing a deleted page's
-        # thumbnail for the next page during reruns.
-        review_columns = st.columns(3)
-        for item_index, item in enumerate(visible_items):
-            with review_columns[item_index % len(review_columns)]:
-                selection_key = page_selection_key(
-                    output,
-                    output_index,
-                    item["page"],
-                )
-                image_slot = st.empty()
-                if st.session_state[selection_key]:
-                    image_slot.image(
-                        item["thumbnail_path"],
-                        caption=f"Page {item['page']} · {item['filename']}",
-                        use_container_width=True,
-                    )
-                    rename_key = page_rename_key(
-                        output,
-                        output_index,
-                        item["page"],
-                    )
-                    if rename_key not in st.session_state:
-                        st.session_state[rename_key] = Path(
-                            item["filename"]
-                        ).stem
-                    st.text_input(
-                        f"Filename for page {item['page']}",
-                        key=rename_key,
-                        on_change=apply_page_rename,
-                        args=(output, item, rename_key),
-                        help="Edit the detected name if OCR needs correction. "
-                        "The .png extension is added automatically.",
-                    )
-                    if st.button(
-                        f"Delete page {item['page']}",
-                        icon=":material/delete:",
-                        key=f"delete_{selection_key}",
-                        use_container_width=True,
-                    ):
-                        st.session_state[selection_key] = False
-                        st.rerun()
-                else:
-                    image_slot.markdown(
-                        '<div class="removed-image-slot">'
-                        '<div><strong>Image removed</strong>'
-                        f'<span>Page {item["page"]} is excluded from output</span></div>'
-                        '</div>',
-                        unsafe_allow_html=True,
-                    )
-                    if st.button(
-                        f"Restore page {item['page']}",
-                        icon=":material/undo:",
-                        key=f"restore_{selection_key}",
-                        use_container_width=True,
-                    ):
-                        st.session_state[selection_key] = True
-                        st.rerun()
+def report_name_counts(items: list[dict]) -> Counter:
+    return Counter(item.get("base_name", item["filename"]).casefold() for item in items)
 
 
 def create_batch_zip(outputs: list[dict]) -> str:
@@ -1183,7 +1048,7 @@ def list_folder_contents(service, folder_id: str) -> list[dict]:
         response = service.files().list(
             q=f"'{folder_id}' in parents and trashed = false",
             fields=(
-                "nextPageToken, files(id, name, mimeType, "
+                "nextPageToken, files(id, name, mimeType, version, "
                 "capabilities(canTrash))"
             ),
             pageSize=1000,
@@ -1236,26 +1101,22 @@ def list_child_folders(service, root_folder_id: str) -> tuple[dict, list[dict]]:
 def is_replaceable_drive_asset(item: dict) -> bool:
     """Identify direct PDF/PNG/JPG files, excluding folders and other files."""
     mime_type = (item.get("mimeType") or "").casefold()
-    if mime_type == "application/vnd.google-apps.folder":
+    if mime_type.startswith("application/vnd.google-apps."):
         return False
     return mime_type in {"application/pdf", "image/png", "image/jpeg"} or Path(
         item.get("name", "")
     ).suffix.casefold() in {".pdf", ".png", ".jpg", ".jpeg"}
 
 
-def replace_drive_folder(
-    service,
-    folder_id: str,
-    report_files: list[tuple[str, str, str]],
-):
-    """Replace direct PDF/image files, with best-effort rollback on error."""
-    from googleapiclient.http import MediaFileUpload
-
+def inspect_drive_destination(service, folder_id: str):
     folder = service.files().get(
         fileId=folder_id,
-        fields="id, name, capabilities(canAddChildren)",
+        fields="id, name, mimeType, parents, trashed, capabilities(canAddChildren)",
         supportsAllDrives=True,
     ).execute()
+    if (folder.get("mimeType") != "application/vnd.google-apps.folder"
+            or folder.get("trashed") or DRIVE_ROOT_FOLDER_ID not in folder.get("parents", [])):
+        raise ValueError("Choose a folder directly inside the configured Drive root.")
     if not folder.get("capabilities", {}).get("canAddChildren", False):
         raise PermissionError("You do not have permission to add files to this folder.")
 
@@ -1275,6 +1136,23 @@ def replace_drive_folder(
             "The folder contains items you cannot move to Trash: " + sample
         )
 
+    return folder, existing_items
+
+
+def drive_snapshot(items: list[dict]) -> tuple:
+    return tuple(sorted((item["id"], item["name"], item.get("version")) for item in items))
+
+
+def replace_drive_folder(
+    service, folder_id: str, report_files: list[tuple[str, str, str]],
+    expected_folder: str, expected_items: tuple,
+):
+    """Replace only previewed files, with best-effort rollback on error."""
+    from googleapiclient.http import MediaFileUpload
+
+    folder, existing_items = inspect_drive_destination(service, folder_id)
+    if folder["name"] != expected_folder or drive_snapshot(existing_items) != expected_items:
+        raise ValueError("Drive changed since the preview. Preview the replacement again.")
     uploaded_ids = []
     trashed_ids = []
     try:
@@ -1283,7 +1161,8 @@ def replace_drive_folder(
             media = MediaFileUpload(
                 file_path,
                 mimetype=mime_type,
-                resumable=False,
+                resumable=True,
+                chunksize=4 * 1024 * 1024,
             )
             created = service.files().create(
                 body={"name": file_name, "parents": [folder_id]},
@@ -1294,6 +1173,10 @@ def replace_drive_folder(
             uploaded_ids.append(created["id"])
 
         # All uploads succeeded; move previous direct report files to Trash.
+        current_folder, current_items = inspect_drive_destination(service, folder_id)
+        previous_items = [item for item in current_items if item["id"] not in uploaded_ids]
+        if current_folder["name"] != expected_folder or drive_snapshot(previous_items) != expected_items:
+            raise ValueError("Drive changed during upload. Preview the replacement again.")
         for item in existing_items:
             service.files().update(
                 fileId=item["id"],
@@ -1302,8 +1185,9 @@ def replace_drive_folder(
                 supportsAllDrives=True,
             ).execute()
             trashed_ids.append(item["id"])
-    except Exception:
+    except Exception as exc:
         # Restore any old items already moved, and remove partial new uploads.
+        rollback_failed = False
         for file_id in trashed_ids:
             try:
                 service.files().update(
@@ -1313,7 +1197,7 @@ def replace_drive_folder(
                     supportsAllDrives=True,
                 ).execute()
             except Exception:
-                pass
+                rollback_failed = True
         for file_id in uploaded_ids:
             try:
                 service.files().update(
@@ -1323,35 +1207,19 @@ def replace_drive_folder(
                     supportsAllDrives=True,
                 ).execute()
             except Exception:
-                pass
+                rollback_failed = True
+        if rollback_failed:
+            raise RuntimeError(f"{exc} Drive cleanup was incomplete. Check the folder and Trash before retrying.") from exc
         raise
 
     return folder["name"], len(existing_items), len(uploaded_ids)
 
 
-def parse_drive_folder_id(value: str) -> str | None:
-    """Accept a Google Drive folder URL or a raw Drive folder ID."""
-    value = value.strip()
-    if not value:
-        return None
-    url_match = re.search(r"/folders/([A-Za-z0-9_-]+)", value)
-    if url_match:
-        return url_match.group(1)
-    if re.fullmatch(r"[A-Za-z0-9_-]{10,}", value):
-        return value
-    return None
-
-
 def render_drive_connection(outputs: list[dict]):
-    with st.container(border=True):
-        st.header("Google Drive sync")
-        st.caption(
-            "Connect once, then choose a broker subfolder beside each report."
-        )
-
-        report_files = collect_report_files(outputs)
-        if not report_files:
-            st.info("Convert at least one eligible PDF page to enable Drive sync.")
+    with st.container(border=True, key="drive_panel"):
+        st.markdown("#### Google Drive")
+        if not any(output["error"] is None and output["results"] for output in outputs):
+            st.caption("Keep at least one PNG to enable Drive sync.")
             return None, []
 
         config = get_google_drive_config()
@@ -1393,6 +1261,7 @@ def render_drive_connection(outputs: list[dict]):
             if result and result.get("token"):
                 token = dict(result["token"])
                 token["obtained_at"] = time.time()
+                st.session_state.pop("drive_folder_cache", None)
                 st.session_state.google_drive_token = token
                 st.rerun()
             return None, []
@@ -1407,22 +1276,19 @@ def render_drive_connection(outputs: list[dict]):
                 except Exception:
                     pass
                 st.session_state.pop("google_drive_token", None)
+                st.session_state.pop("drive_folder_cache", None)
                 st.rerun()
 
         try:
-            # google-auth refreshes expired access tokens during API requests.
-            service = build_drive_service(
-                st.session_state.google_drive_token,
-                config,
-            )
-            root_folder, broker_folders = list_child_folders(
-                service,
-                DRIVE_ROOT_FOLDER_ID,
-            )
+            service = build_drive_service(st.session_state.google_drive_token, config)
+            if "drive_folder_cache" not in st.session_state:
+                st.session_state.drive_folder_cache = list_child_folders(service, DRIVE_ROOT_FOLDER_ID)
+            root_folder, broker_folders = st.session_state.drive_folder_cache
         except Exception as exc:
             st.error(f"Google Drive connection failed: {exc}")
             if st.button("Reconnect Drive", use_container_width=True):
                 st.session_state.pop("google_drive_token", None)
+                st.session_state.pop("drive_folder_cache", None)
                 st.rerun()
             return None, []
 
@@ -1435,6 +1301,7 @@ def render_drive_connection(outputs: list[dict]):
             )
         with refresh_col:
             if st.button("Refresh broker folders", use_container_width=True):
+                st.session_state.pop("drive_folder_cache", None)
                 st.rerun()
 
         if not broker_folders:
@@ -1445,98 +1312,170 @@ def render_drive_connection(outputs: list[dict]):
         return service, broker_folders
 
 
-def render_report_drive_sync(
-    service,
-    broker_folders: list[dict],
-    output: dict,
-    output_index: int,
-):
-    report_files = collect_report_files([output])
-    if not report_files:
+def suggest_drive_folder(filename: str, folders: list[dict]) -> str | None:
+    tokens = " ".join(re.findall(r"\w+", Path(filename).stem.replace("_", " ").casefold()))
+    matches = []
+    for folder in folders:
+        name = " ".join(re.findall(r"\w+", folder["name"].replace("_", " ").casefold()))
+        if name and f" {name} " in f" {tokens} ":
+            matches.append(folder["id"])
+    return matches[0] if len(matches) == 1 else None
+
+
+def render_sync_preview(service, pending: list[dict], key: str, retrying: bool):
+    """Preview a fixed set of reports and revalidate it before changing Drive."""
+    if not pending:
+        st.session_state.pop(key, None)
         return
-    png_count = len(output["results"])
-
-    if service is None or not broker_folders:
-        st.button(
-            "Sync to Drive",
-            key=f"drive_disabled_{output_index}",
-            disabled=True,
-            help="Connect Google Drive and load its broker subfolders above.",
-            use_container_width=True,
-        )
+    folder_counts = Counter(job["folder_id"] for job in pending)
+    if any(count > 1 for count in folder_counts.values()):
+        st.session_state.pop(key, None)
+        st.warning("Choose a different folder for each selected report. Two reports targeting the same folder would replace each other.")
         return
 
-    with st.popover("Sync to Drive", use_container_width=True):
-        st.write(f"Choose where to sync **{output['original_name']}**.")
-
-        name_counts = {}
-        for folder in broker_folders:
-            name_key = folder["name"].casefold()
-            name_counts[name_key] = name_counts.get(name_key, 0) + 1
-
-        def folder_label(folder: dict) -> str:
-            if name_counts[folder["name"].casefold()] == 1:
-                return folder["name"]
-            return f"{folder['name']} · {folder['id'][-6:]}"
-
-        selected_folder = st.selectbox(
-            "Broker folder",
-            options=broker_folders,
-            format_func=folder_label,
-            key=f"drive_broker_folder_{output_index}",
-            help="Only immediate subfolders of the configured Drive root are shown.",
-        )
-        folder_id = selected_folder["id"]
-        selected_folder_name = selected_folder["name"]
-
-        st.warning(
-            f"This will move all PDF, PNG, and JPG files directly inside "
-            f"“{selected_folder_name}” to Drive Trash, then upload the original "
-            f"PDF and {png_count} selected PNG{'s' if png_count != 1 else ''}. "
-            "Other file types and nested folders will remain untouched."
-        )
-        confirmed = st.checkbox(
-            f"Replace the existing report files in “{selected_folder_name}”.",
-            key=f"drive_sync_confirm_{output_index}",
-        )
-        sync_clicked = st.button(
-            f"Sync PDF + {png_count} PNG{'s' if png_count != 1 else ''}",
-            type="primary",
-            disabled=not confirmed,
-            key=f"drive_sync_{output_index}",
-            use_container_width=True,
-        )
-
-        if sync_clicked:
-            with st.spinner("Replacing this Drive folder..."):
+    signature = tuple((job["index"], job["folder_id"], tuple(job["files"])) for job in pending)
+    preview = st.session_state.get(key)
+    if preview and preview["signature"] != signature:
+        st.session_state.pop(key, None)
+        preview = None
+    label = "Preview retry" if retrying else "Preview Drive replacement"
+    if st.button(label, key=f"{key}_build"):
+        previews = []
+        with st.spinner("Checking selected Drive folders…"):
+            for job in pending:
                 try:
-                    folder_name, removed_count, uploaded_count = replace_drive_folder(
-                        service,
-                        folder_id,
-                        report_files,
-                    )
+                    folder, files = inspect_drive_destination(service, job["folder_id"])
                 except Exception as exc:
-                    st.error(f"Drive sync failed: {exc}")
+                    job["source"]["sync_attempt"] = (job["folder_id"], tuple(job["files"]), False, str(exc))
                 else:
-                    st.success(
-                        f"Synced {uploaded_count} files: the PDF and {png_count} PNG"
-                        f"{'s' if png_count != 1 else ''} to “{folder_name}”. "
-                        f"Moved {removed_count} previous report files to Trash."
-                    )
+                    previews.append((job["index"], folder["name"], files))
+        if len(previews) != len(pending):
+            st.session_state.pop(key, None)
+            st.rerun()
+        preview = {"signature": signature, "folders": previews}
+        st.session_state[key] = preview
+    if not preview:
+        return
+
+    st.markdown("#### Confirm Drive replacement")
+    st.caption("The files listed below will move to Drive Trash after the new files are uploaded.")
+    by_index = {job["index"]: job for job in pending}
+    for index, folder_name, old_files in preview["folders"]:
+        job = by_index[index]
+        st.text(f"{folder_name}  ·  {job['files'][0][0]} + {len(job['files']) - 1} PNGs")
+        with st.expander(f"Files to move to Trash ({len(old_files)})", expanded=True):
+            if old_files:
+                st.text("\n".join(item["name"] for item in old_files))
+            else:
+                st.caption("No existing report files.")
+    if st.button("Sync selected reports", type="primary", key=f"{key}_confirm"):
+        st.session_state.pop(key, None)
+        progress = st.progress(0, text="Syncing reports…")
+        for position, (index, folder_name, old_files) in enumerate(preview["folders"], start=1):
+            job = by_index[index]
+            progress.progress((position - 1) / len(pending), text=f"Syncing {position} of {len(pending)} · {folder_name}")
+            try:
+                _, removed, uploaded = replace_drive_folder(
+                    service, job["folder_id"], job["files"], folder_name, drive_snapshot(old_files),
+                )
+            except Exception as exc:
+                success, detail = False, str(exc)
+            else:
+                success, detail = True, f"{uploaded} uploaded · {removed} moved to Trash"
+            job["source"]["sync_attempt"] = (job["folder_id"], tuple(job["files"]), success, detail)
+        st.rerun()
+
+
+def render_report_queue(service, folders: list[dict], sources: list[dict], outputs: list[dict]):
+    batch_key = sources[0]["batch_id"]
+    folder_by_id = {folder["id"]: folder for folder in folders
+                    if folder.get("capabilities", {}).get("canAddChildren")}
+    duplicate_names = Counter(folder["name"].casefold() for folder in folder_by_id.values())
+    review_open_key = f"review_open_{batch_key}"
+    review_report_key = f"review_report_{batch_key}"
+    pending = []
+    reviewable = {}
+    retrying = False
+
+    def folder_label(folder_id):
+        if folder_id is None:
+            return "Choose folder"
+        name = folder_by_id[folder_id]["name"]
+        return f"{name} · {folder_id[-6:]}" if duplicate_names[name.casefold()] > 1 else name
+
+    for index, (source, output) in enumerate(zip(sources, outputs)):
+        row_key = f"{batch_key}_{index}"
+        with st.container(border=True, key=f"report_card_{row_key}"):
+            if output["error"] is not None:
+                st.text(output["original_name"])
+                st.error(f"Conversion failed: {output['error']}")
+                continue
+
+            reviewable[index] = output["original_name"]
+            kept = output["results"]
+            counts = report_name_counts(kept)
+            flagged = sum(bool(naming_flags(item, counts)) for item in kept)
+            summary, destination, status = st.columns([2.1, 1.25, 1], vertical_alignment="center")
+            with summary:
+                st.text(output["original_name"])
+                st.caption(f"{output['total_pages']} pages · {len(kept)} PNGs kept · {flagged} names to review")
+                if st.button("Review pages", key=f"open_review_{row_key}"):
+                    st.session_state[review_open_key] = True
+                    st.session_state[review_report_key] = index
+            with destination:
+                options = [None, *folder_by_id]
+                suggested = suggest_drive_folder(output["original_name"], folders)
+                previous = source.get("drive_destination", suggested)
+                destination_key = f"drive_dest_{row_key}"
+                folder_id = st.selectbox(
+                    "Drive destination", options, index=options.index(previous) if previous in options else 0,
+                    format_func=folder_label, key=destination_key, disabled=not folder_by_id,
+                    on_change=lambda report=source, key=destination_key: report.update(
+                        drive_destination=st.session_state[key]
+                    ),
+                )
+            with status:
+                files = collect_report_files([output]) if kept else []
+                attempt = source.get("sync_attempt")
+                current = attempt and attempt[:2] == (folder_id, tuple(files))
+                if current and attempt[2]:
+                    st.success("Synced")
+                    st.caption(attempt[3])
+                elif not kept:
+                    st.caption("No PNGs kept")
+                elif not folder_id:
+                    st.caption("Awaiting destination")
+                else:
+                    if current:
+                        st.error("Sync failed")
+                        st.caption(attempt[3])
+                    elif attempt and attempt[2]:
+                        st.caption("Changes ready to sync")
+                    if st.checkbox("Include in retry" if current else "Include in sync", key=f"queue_sync_{row_key}"):
+                        pending.append({"index": index, "folder_id": folder_id, "files": files, "source": source})
+                        retrying = retrying or bool(current)
+
+    if reviewable and st.toggle("Show page review", key=review_open_key):
+        st.markdown("#### Review filenames and pages")
+        report = st.selectbox(
+            "Report to review", list(reviewable), format_func=reviewable.__getitem__,
+            key=review_report_key,
+        )
+        render_page_review(sources[report], report)
+
+    if service is not None:
+        render_sync_preview(service, pending, f"sync_preview_{batch_key}", retrying)
+    else:
+        st.session_state.pop(f"sync_preview_{batch_key}", None)
 
 
 st.markdown(
     """
     <div class="app-hero">
-        <div class="app-mark">PNG</div>
+        <div class="app-mark" aria-hidden="true">PNG</div>
         <div class="app-hero-copy">
             <h1>PDF page exporter</h1>
-            <p>Turn PDF reports into neatly named PNGs, review every page, and send the finished package exactly where it needs to go.</p>
-            <div class="hero-meta" aria-label="Output details">
-                <span>Original PDF included</span>
-                <span>Editable filenames</span>
-                <span>ZIP or Google Drive</span>
-            </div>
+            <p>Convert PDF pages to named PNGs. Keep the original PDF with your selected pages in ZIP downloads or Google Drive.</p>
         </div>
     </div>
     <div class="workflow-note" aria-label="Conversion steps">
@@ -1548,56 +1487,54 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.subheader("Upload PDFs")
-st.caption("Add one or more reports. Each PDF is processed as its own package.")
-st.markdown(
-    '<div class="conversion-note"><strong>Every page is converted.</strong> '
-    'Portfolio pages are named <code>Smallcase by Manager</code>; other pages '
-    'use their detected title. You can correct any filename or remove unwanted '
-    'pages before export. The original PDF is always included with the PNGs '
-    'you keep.</div>',
-    unsafe_allow_html=True,
-)
-uploaded_files = st.file_uploader(
-    "Choose PDF files",
-    type=["pdf"],
-    accept_multiple_files=True,
-    help="Drag and drop several PDF files here, or browse to select them.",
-    label_visibility="collapsed",
-)
-
-control_col, action_col = st.columns([1.15, 1], vertical_alignment="bottom")
-with control_col:
-    zoom = st.select_slider(
-        "Image resolution",
-        options=[1.0, 1.5, 2.0],
-        value=1.0,
-        format_func=lambda value: {
-            1.0: "Standard",
-            1.5: "Balanced",
-            2.0: "High",
-        }[value],
-        help=(
-            "Standard is recommended on Streamlit Community Cloud. Higher "
-            "resolutions create sharper PNGs but use more memory."
-        ),
+with st.container(key="upload_panel"):
+    st.subheader("Upload PDFs")
+    st.markdown(
+        '<div class="conversion-note"><strong>Every page is converted.</strong> '
+        'Portfolio pages use <code>Smallcase by Manager</code>. You can review names '
+        'and remove PNGs before export.</div>',
+        unsafe_allow_html=True,
+    )
+    uploaded_files = st.file_uploader(
+        "Choose PDF files",
+        type=["pdf"],
+        accept_multiple_files=True,
+        help="Drag and drop several PDF files here, or browse to select them.",
+        label_visibility="collapsed",
     )
 
-file_count = len(uploaded_files) if uploaded_files else 0
-with action_col:
-    process = st.button(
-        f"Convert {file_count} PDF{'s' if file_count != 1 else ''}",
-        type="primary",
-        disabled=not uploaded_files,
-        use_container_width=True,
-    )
+    control_col, action_col = st.columns([1.15, 1], vertical_alignment="bottom")
+    with control_col:
+        zoom = st.select_slider(
+            "Image resolution",
+            options=[1.0, 1.5, 2.0],
+            value=1.0,
+            format_func=lambda value: {
+                1.0: "Standard",
+                1.5: "Balanced",
+                2.0: "High",
+            }[value],
+            help=(
+                "Standard is recommended on Streamlit Community Cloud. Higher "
+                "resolutions create sharper PNGs but use more memory."
+            ),
+        )
 
-if uploaded_files:
-    total_upload_size = sum(uploaded.size for uploaded in uploaded_files)
-    st.info(
-        f"Ready to process {file_count} PDF{'s' if file_count != 1 else ''} "
-        f"({format_file_size(total_upload_size)} total)."
-    )
+    file_count = len(uploaded_files) if uploaded_files else 0
+    with action_col:
+        process = st.button(
+            f"Convert {file_count} PDF{'s' if file_count != 1 else ''}" if file_count else "Convert PDFs",
+            type="primary",
+            disabled=not uploaded_files,
+            use_container_width=True,
+        )
+
+    if uploaded_files:
+        total_upload_size = sum(uploaded.size for uploaded in uploaded_files)
+        st.info(
+            f"Ready to process {file_count} PDF{'s' if file_count != 1 else ''} "
+            f"({format_file_size(total_upload_size)} total)."
+        )
 
 if st.session_state.get("app_state_version") != APP_STATE_VERSION:
     cleanup_batch_temp_dir(st.session_state.get("batch_temp_dir"))
@@ -1678,10 +1615,9 @@ if process and uploaded_files:
 
 if st.session_state.conversion_outputs:
     st.divider()
-    st.subheader("Your downloads")
+    st.subheader("Report queue")
     st.caption(
-        "Each report ZIP contains its original PDF and the PNG pages you kept. "
-        "You can also download one master ZIP containing every report package."
+        "Review suggested filenames, choose a Drive folder, then preview the replacement."
     )
 
     selected_conversion_outputs = [
@@ -1693,8 +1629,9 @@ if st.session_state.conversion_outputs:
         selected_conversion_outputs
     )
 
-    successful_outputs = sum(
-        output["error"] is None for output in st.session_state.conversion_outputs
+    render_report_queue(
+        drive_service, broker_folders, st.session_state.conversion_outputs,
+        selected_conversion_outputs,
     )
     downloadable_outputs = [
         output
@@ -1702,15 +1639,11 @@ if st.session_state.conversion_outputs:
         if output["error"] is None and output["results"]
     ]
 
-    if successful_outputs:
-        st.success(
-            f"Finished {successful_outputs} of "
-            f"{len(st.session_state.conversion_outputs)} PDF files."
-        )
-
     # Streamlit keeps download payloads in memory. Offer one selected payload
     # at a time instead of preloading every report ZIP plus the master ZIP.
     if downloadable_outputs:
+        st.subheader("Download ZIPs")
+        st.caption("Each report ZIP includes its original PDF and the PNGs you kept.")
         download_options = [
             f"report:{index}" for index, output in enumerate(
                 selected_conversion_outputs
@@ -1776,51 +1709,3 @@ if st.session_state.conversion_outputs:
                     use_container_width=True,
                 )
 
-    for output_index, (source_output, output) in enumerate(
-        zip(st.session_state.conversion_outputs, selected_conversion_outputs)
-    ):
-        with st.container(border=True):
-            if output["error"]:
-                st.subheader(output["original_name"])
-                st.error(f"This PDF could not be processed: {output['error']}")
-                continue
-
-            result_col, drive_col = st.columns(
-                [2.5, 0.8],
-                vertical_alignment="center",
-            )
-            with result_col:
-                st.subheader(output["original_name"])
-                converted_count = len(output["results"])
-                total_pages = output["total_pages"]
-                removed_count = total_pages - converted_count
-                st.markdown(
-                    '<div class="result-counts">'
-                    f'<span><strong>{total_pages}</strong> total pages</span>'
-                    f'<span><strong>{converted_count}</strong> kept</span>'
-                    f'<span><strong>{removed_count}</strong> removed</span>'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    '<div class="package-note"><strong>Package:</strong> original '
-                    f'PDF + {converted_count} selected PNG'
-                    f'{"s" if converted_count != 1 else ""}</div>',
-                    unsafe_allow_html=True,
-                )
-            with drive_col:
-                if converted_count:
-                    render_report_drive_sync(
-                        drive_service,
-                        broker_folders,
-                        output,
-                        output_index,
-                    )
-
-            if not converted_count:
-                st.warning(
-                    "All pages are currently removed. Keep at least one page to "
-                    "enable download and Drive sync."
-                )
-
-            render_page_review(source_output, output_index)
